@@ -1,0 +1,31 @@
+# IDEs y Sistema
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# BACKEND (Spring Boot)
+**/target/
+**/build/
+**/out/
+*.class
+*.jar
+*.war
+
+# FRONTEND (Node/Vite)
+**/node_modules/
+**/dist/
+**/.vite/
+.npm
+**.env*
+!**.env.example
+
+# LOGS
+*.log
+**/logs/
+
+# RECOMENDACIÓN: Comenta o borra estas líneas para que tus compañeros
+# tengan las mismas versiones de dependencias:
+# package-lock.json
+# yarn.lock

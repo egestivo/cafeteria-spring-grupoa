@@ -1,0 +1,91 @@
+name: CD - Deploy to Render
+
+on:
+  workflow_run:
+    workflows: ["CI - Build and Test - Proyecto"]
+    types:
+      - completed
+
+jobs:
+  deploy:
+    # Solo se ejecuta si el CI del backend pasó con éxito en la rama main
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+
+    # Inyectamos los secretos a nivel de todo el Job para asegurar que no salgan vacíos
+    env:
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Trigger Render Deploy
+        id: deploy
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "ERROR: RENDER_DEPLOY_HOOK no está configurado en los Secrets."
+            exit 1
+          fi
+          echo "Disparando Deploy Hook de Render..."
+          curl -f -X POST "$RENDER_DEPLOY_HOOK"
+          echo "Deploy hook ejecutado con éxito."
+
+      - name: Wait and Check Render Deploy Status
+        id: wait_deploy
+        run: |
+          if [ -z "$RENDER_SERVICE_ID" ] || [ -z "$RENDER_API_KEY" ]; then
+            echo "ERROR: Faltan credenciales (SERVICE_ID o API_KEY) para monitorear el deploy."
+            exit 1
+          fi
+
+          echo "Esperando 60 segundos a que Render procese el build del Dockerfile..."
+          sleep 60
+          
+          # Verificar estado del último deploy en Render
+          RESPONSE=$(curl -s -H "Authorization: Bearer $RENDER_API_KEY" \
+            "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys")
+          
+          # Extraemos el estatus del deploy más reciente
+          DEPLOY_STATUS=$(echo "$RESPONSE" | jq -r '.[0].deploy.status // .[0].status')
+          echo "Estado actual del despliegue en Render: $DEPLOY_STATUS"
+          
+          # Si no está en un estado saludable, forzamos la falla del paso para gatillar el rollback
+          if [ "$DEPLOY_STATUS" != "live" ] && [ "$DEPLOY_STATUS" != "build_in_progress" ] && [ "$DEPLOY_STATUS" != "pre_deploy_in_progress" ]; then
+            echo "El despliegue falló o tiene un estado inválido: $DEPLOY_STATUS"
+            exit 1
+          fi
+
+      - name: Trigger Rollback on Failure
+        # Este paso SOLO se ejecuta si el paso anterior ('wait_deploy') arrojó un error (exit 1)
+        if: failure() && steps.wait_deploy.outcome == 'failure'
+        run: |
+          echo "⚠️ Despliegue inestable detectado. Buscando último despliegue exitoso ('live')..."
+          
+          RESPONSE=$(curl -s -H "Authorization: Bearer $RENDER_API_KEY" \
+            "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys")
+          
+          # Buscamos el despliegue anterior que sí estuvo LIVE (el penúltimo exitoso si el actual falló)
+          LAST_LIVE=$(echo "$RESPONSE" | jq -r '.[] | select(.deploy.status=="live" or .status=="live") | .deploy.id // .id' | head -n 2 | tail -n 1)
+          
+          if [ ! -z "$LAST_LIVE" ] && [ "$LAST_LIVE" != "null" ]; then
+            echo "Retornando de emergencia a la versión estable: $LAST_LIVE"
+          
+            # Formato nativo de Render para hacer rollback a un ID específico
+            curl -f -X POST \
+              -H "Authorization: Bearer $RENDER_API_KEY" \
+              -H "Content-Type: application/json" \
+              -d "{\"deployId\": \"$LAST_LIVE\"}" \
+              "https://api.render.com/v1/services/$RENDER_SERVICE_ID/rollback"
+          
+            echo "Rollback iniciado exitosamente en Render."
+          else
+            echo "No se encontró ningún despliegue histórico 'live' para efectuar el rollback."
+          fi
+
+      - name: Deploy Success
+        if: success()
+        run: |
+          echo "¡Despliegue completado con éxito en Render!"

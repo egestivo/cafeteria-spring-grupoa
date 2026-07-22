@@ -1,0 +1,43 @@
+name: Rollback - Revert to Last Success
+
+on:
+  workflow_run:
+    workflows: ["CD - Deploy to Render"]
+    types:
+      - completed
+
+jobs:
+  execute-rollback:
+    # Solo se ejecuta si el CD falló
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Rollback in Render
+        run: |
+          SERVICE_ID="${{ secrets.RENDER_SERVICE_ID }}"
+          API_KEY="${{ secrets.RENDER_API_KEY }}"
+          
+          echo "Deployment failed. Fetching last successful deploy ID..."
+          
+          # Obtenemos la lista de despliegues y buscamos el último estable
+          DEPLOY_ID=$(curl -s -X GET "https://api.render.com/v1/services/$SERVICE_ID/deploys?limit=20" \
+            -H "Authorization: Bearer $API_KEY" \
+            -H "Accept: application/json" | jq -r '[.[] | select(.deploy.status=="live")][0].deploy.id')
+          
+          if [ "$DEPLOY_ID" != "null" ] && [ ! -z "$DEPLOY_ID" ]; then
+            echo "Attempting to rollback to deploy ID: $DEPLOY_ID"
+            RESPONSE=$(curl -s -X POST "https://api.render.com/v1/services/$SERVICE_ID/rollback" \
+              -H "Authorization: Bearer $API_KEY" \
+              -H "Content-Type: application/json" \
+              -d "{\"deployId\": \"$DEPLOY_ID\"}")
+          
+            echo "API Response: $RESPONSE"
+          
+            if echo "$RESPONSE" | grep -q "error"; then
+              echo "Rollback could not be completed (likely already on this version or no previous version available)."
+            else
+              echo "Rollback initiated successfully."
+            fi
+          else
+            echo "No successful deploy found to rollback to."
+          fi
