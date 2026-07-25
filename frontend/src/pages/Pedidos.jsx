@@ -169,9 +169,13 @@ function Pedidos() {
     }
 
     const itemExistente = carrito.find(item => item.productoId === prodId);
-    const cantidadTotalEnCarrito = itemExistente ? itemExistente.cantidad + cantidadNueva : cantidadNueva;
+    
+    // Asegurarse de que las cantidades sean números
+    const cantidadActual = itemExistente ? parseInt(itemExistente.cantidad, 10) : 0;
+    const nuevaCantidad = cantidadActual + cantidadNueva;
+    const nuevoSubtotal = nuevaCantidad * precioUnitario;
 
-    if (prod && prod.stock < cantidadTotalEnCarrito) {
+    if (prod && prod.stock < nuevaCantidad) {
       setError(`Stock insuficiente para ${prod.nombre}. Disponible: ${prod.stock}.`);
       return;
     }
@@ -179,7 +183,7 @@ function Pedidos() {
     if (itemExistente) {
       setCarrito(carrito.map(item =>
           item.productoId === prodId
-              ? { ...item, cantidad: cantidadTotalEnCarrito, subtotal: cantidadTotalEnCarrito * precioUnitario }
+              ? { ...item, cantidad: nuevaCantidad, subtotal: nuevoSubtotal }
               : item
       ));
     } else {

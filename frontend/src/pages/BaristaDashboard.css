@@ -13,5 +13,9 @@
 .btn-atender:hover { background: #15803d; }
 .btn-rechazar:hover { background: #b91c1c; }
 .error-popup { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; text-align: center; font-weight: bold; }
+.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+.modal-content { background: white; padding: 2rem; border-radius: 12px; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+.modal-content button { margin-top: 1rem; padding: 0.5rem 1rem; border: none; border-radius: 6px; background: #3b82f6; color: white; cursor: pointer; }
+.modal-content button:hover { background: #2563eb; }
 .btn-simular-error { margin-top: 1rem; padding: 0.5rem 1.5rem; border: none; border-radius: 6px; background: #f59e0b; color: white; cursor: pointer; font-weight: bold; }
 .btn-simular-error:hover { background: #d97706; }

@@ -26,16 +26,4 @@ public class PedidoReactiveController {
     public SseEmitter streamPedidos() {
         return pedidoStreamRepository.createEmitter();
     }
-
-    @PostMapping("/simular-error")
-    public ResponseEntity<String> simularError() {
-        PedidoResponse pedido = new PedidoResponse();
-        pedido.setId(999L);
-        pedido.setTotal(new BigDecimal("25.00"));
-        pedido.setMetodoPago("EFECTIVO");
-        pedido.setEstado(true);
-        pedidoStreamRepository.emitirNuevoPedido(pedido);
-        System.out.println("[SIMULACIÓN] Pedido sospechoso > $20.00 emitido al pipeline (ID: 999, Total: $25.00)");
-        return ResponseEntity.ok("Error simulado: pedido sospechoso > $20.00 emitido al pipeline");
-    }
 }
