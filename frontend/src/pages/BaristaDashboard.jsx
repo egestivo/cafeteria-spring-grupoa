@@ -6,6 +6,9 @@ import './BaristaDashboard.css';
 function BaristaDashboard() {
   const [pedidos, setPedidos] = useState([]);
   const [mensajeError, setMensajeError] = useState(null);
+  const [modalConfig, setModalConfig] = useState({ show: false, title: '', message: '' });
+
+  const closeModal = () => setModalConfig({ show: false, title: '', message: '' });
 
   useEffect(() => {
     let isMounted = true;
@@ -13,7 +16,10 @@ function BaristaDashboard() {
     const fetchInitial = async () => {
       try {
         const res = await pedidoService.getByEstado(true);
-        if (isMounted) setPedidos(res.data);
+        if (isMounted) {
+          const filtered = res.data.filter(p => p.total >= 5.00);
+          setPedidos(filtered);
+        }
       } catch (err) {
         console.error('Error al cargar pedidos iniciales:', err);
       }
@@ -23,6 +29,12 @@ function BaristaDashboard() {
     const eventSource = subscribeToPedidos(
         (nuevoPedido) => {
           if (!isMounted) return;
+          
+          if (nuevoPedido.total < 5.00) {
+            setModalConfig({ show: true, title: 'Aviso', message: 'Los pedidos deben superar los 5 dólares.' });
+            return;
+          }
+
           setPedidos((prev) => {
             if (prev.find(p => p.id === nuevoPedido.id)) return prev;
             return [nuevoPedido, ...prev];
@@ -47,19 +59,10 @@ function BaristaDashboard() {
     try {
       await pedidoService.updateEstado(pedidoId, false);
       setPedidos((prev) => prev.filter((p) => p.id !== pedidoId));
-      alert(`Pedido ${pedidoId} marcado como ${accion}`);
+      setModalConfig({ show: true, title: 'Éxito', message: `Pedido ${pedidoId} marcado como ${accion}.` });
     } catch (error) {
       console.error('Error al actualizar el pedido:', error);
-      alert('Error al actualizar el estado del pedido.');
-    }
-  };
-
-  const handleSimularError = async () => {
-    try {
-      await fetch('http://localhost:8080/api/pedidos/simular-error', { method: 'POST' });
-      alert('Simulando error: pedido sospechoso > $20.00 enviado al pipeline');
-    } catch (err) {
-      console.error('Error al simular:', err);
+      setModalConfig({ show: true, title: 'Error', message: 'Error al actualizar el estado del pedido.' });
     }
   };
 
@@ -71,12 +74,19 @@ function BaristaDashboard() {
         </div>
       )}
 
+      {modalConfig.show && (
+        <div className="modal-overlay">
+          <div className="modal-content">
+            <h3>{modalConfig.title}</h3>
+            <p>{modalConfig.message}</p>
+            <button onClick={closeModal}>Cerrar</button>
+          </div>
+        </div>
+      )}
+
       <header className="dashboard-header">
         <h1>Dashboard del Barista</h1>
         <p>Gestiona los pedidos entrantes en tiempo real</p>
-        <button className="btn-simular-error" onClick={handleSimularError}>
-          Simular Error
-        </button>
       </header>
 
       <div className="pedidos-container">
