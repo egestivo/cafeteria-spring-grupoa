@@ -145,7 +145,7 @@ function Pedidos() {
       setShowCreateModal(false);
       setPedidoForm(prev => ({ ...prev, clienteId: '', metodoPago: '' })); // Mantiene empleadoId
       setCarrito([]);
-      loadData(user);
+      loadData();
       showNotification('Éxito', 'Pedido creado correctamente', 'success');
     } catch (err) {
       setError(err.response?.data?.message || 'Error al crear pedido en el servidor.');
@@ -187,12 +187,13 @@ function Pedidos() {
               : item
       ));
     } else {
+      console.log('Agregando nuevo producto:', { prodId, nombre: prod.nombre, cantidadNueva, precioUnitario, nuevoSubtotal });
       setCarrito([...carrito, {
         productoId: prodId,
         nombre: prod.nombre,
         cantidad: cantidadNueva,
         precioUnitario: precioUnitario,
-        subtotal: cantidadNueva * precioUnitario
+        subtotal: nuevoSubtotal
       }]);
     }
 
@@ -359,12 +360,7 @@ function Pedidos() {
                   </div>
                   <div className="form-group">
                     <label>Empleado que atiende</label>
-                    <select value={pedidoForm.empleadoId} onChange={(e) => setPedidoForm({...pedidoForm, empleadoId: e.target.value})} required>
-                      <option value="">Seleccionar empleado...</option>
-                      {empleados.filter(e => e.estado).map((e) => (
-                          <option key={e.id} value={e.id}>{e.nombre}</option>
-                      ))}
-                    </select>
+                    <input type="text" value={getEmpleadoName(parseInt(pedidoForm.empleadoId, 10))} disabled />
                   </div>
                   <div className="form-group">
                     <label>Método de Pago</label>
@@ -416,7 +412,7 @@ function Pedidos() {
                               <tr key={index}>
                                 <td>{item.nombre}</td>
                                 <td>{item.cantidad}</td>
-                                <td>${item.subtotal.toFixed(2)}</td>
+                                <td>${Number(item.subtotal).toFixed(2)}</td>
                                 <td><button type="button" className="action-button delete" onClick={() => removeFromCarrito(index)}>Quitar</button></td>
                               </tr>
                           ))
