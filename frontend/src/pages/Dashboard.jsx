@@ -68,7 +68,7 @@ function Dashboard() {
           <h1>Spring Cafeteria</h1>
         </div>
         <div className="navbar-user">
-          <span>Bienvenido, {user.email || 'Admin'}</span>
+          <span>Bienvenido, {user.username || user.email || 'Usuario'}</span>
           <button onClick={handleLogout} className="logout-button">
             Cerrar Sesión
           </button>

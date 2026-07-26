@@ -31,10 +31,16 @@ public class PipelineLaboratorioConfig {
                 .delayElements(Duration.ofMillis(400))
 
                 .filter(pedido -> {
+                    // Verificar estado activo
+                    if (pedido.getEstado() != null && !pedido.getEstado()) {
+                        System.out.println("Filtro: Pedido ID " + pedido.getId() + " filtrado (Cancelado)");
+                        return false;
+                    }
+                    // Verificar monto mínimo $5.00
                     if (pedido.getTotal() != null && pedido.getTotal().compareTo(new BigDecimal("5.00")) >= 0) {
                         return true;
                     }
-                    System.out.println("Filtro: Pedido ID " + pedido.getId() + " filtrado (< $5.00)");
+                    System.out.println("Filtro: Pedido ID " + pedido.getId() + " filtrado (Total < $5.00)");
                     return false;
                 })
 
