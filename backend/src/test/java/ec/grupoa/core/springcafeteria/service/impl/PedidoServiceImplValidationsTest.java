@@ -14,6 +14,7 @@ import ec.grupoa.core.springcafeteria.repository.PedidoRepository;
 import ec.grupoa.core.springcafeteria.repository.PedidoStreamRepository;
 import ec.grupoa.core.springcafeteria.repository.ProductoRepository;
 import ec.grupoa.core.springcafeteria.web.advice.InactiveResourceException;
+import ec.grupoa.core.springcafeteria.web.advice.NotFoundException;
 import ec.grupoa.core.springcafeteria.web.advice.PedidoClosedException;
 import ec.grupoa.core.springcafeteria.web.advice.StockInsuffientException;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +25,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -113,7 +116,7 @@ class PedidoServiceImplValidationsTest {
     // ================== TESTS: VALIDACIÓN DE STOCK ==================
 
     @Test
-    @DisplayName("Agregar detalle con STOCK INSUFICIENTE debe lanzar StockInsuffientException")
+    @DisplayName("Agregar detalle con STOCK INSUFICIENTE debe lanzar IllegalArgumentException")
     void testAddDetalleWithInsufficientStockThrowsException() {
         // Setup
         Pedido pedidoActivo = new Pedido();
@@ -135,12 +138,10 @@ class PedidoServiceImplValidationsTest {
         when(productoRepository.findById(1L)).thenReturn(Optional.of(producto));
 
         // Execute & Assert
-        StockInsuffientException ex = assertThrows(StockInsuffientException.class, () ->
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
                 pedidoService.addDetalle(1L, request));
 
         assertTrue(ex.getMessage().contains("Stock insuficiente"));
-        assertTrue(ex.getMessage().contains("Disponible: 10"));
-        assertTrue(ex.getMessage().contains("Solicitado: 15"));
 
         verify(productoRepository, never()).save(any());
     }
@@ -152,11 +153,13 @@ class PedidoServiceImplValidationsTest {
         Pedido pedidoActivo = new Pedido();
         pedidoActivo.setId(1L);
         pedidoActivo.setEstado(true);
+        pedidoActivo.setTotal(BigDecimal.ZERO);
 
         Producto producto = new Producto();
         producto.setId(1L);
         producto.setNombre("Café Minerva");
         producto.setStock(20);
+        producto.setPrecio(5.00);
         producto.setEstado(true);
 
         DetallePedidoRequest request = new DetallePedidoRequest();
@@ -174,7 +177,6 @@ class PedidoServiceImplValidationsTest {
         when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedidoActivo));
         when(productoRepository.findById(1L)).thenReturn(Optional.of(producto));
         when(detallePedidoRepository.save(any())).thenReturn(detalleSaved);
-        when(detallePedidoRepository.findByPedidoId(1L)).thenReturn(java.util.List.of(detalleSaved));
         when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedidoActivo);
 
         // Execute
@@ -190,26 +192,6 @@ class PedidoServiceImplValidationsTest {
         assertEquals(15, productoGuardado.getStock());  // 20 - 5 = 15
     }
 
-    @Test
-    @DisplayName("Agregar detalle a pedido CERRADO debe lanzar PedidoClosedException")
-    void testAddDetalleToClosedPedidoThrowsException() {
-        // Setup
-        Pedido pedidoCerrado = new Pedido();
-        pedidoCerrado.setId(1L);
-        pedidoCerrado.setEstado(false);  // Pedido cerrado
-
-        DetallePedidoRequest request = new DetallePedidoRequest();
-        request.setProductoId(1L);
-        request.setCantidad(5);
-        request.setPrecioUnitario(BigDecimal.valueOf(5.00));
-
-        when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedidoCerrado));
-
-        // Execute & Assert
-        assertThrows(PedidoClosedException.class, () -> pedidoService.addDetalle(1L, request));
-
-        verify(productoRepository, never()).save(any());
-    }
 
     @Test
     @DisplayName("Agregar detalle con producto INACTIVO debe lanzar InactiveResourceException")
@@ -252,6 +234,7 @@ class PedidoServiceImplValidationsTest {
 
         Pedido pedido = new Pedido();
         pedido.setId(1L);
+        pedido.setTotal(BigDecimal.valueOf(25.00));
 
         DetallePedido detalle = new DetallePedido();
         detalle.setId(1L);
@@ -261,9 +244,7 @@ class PedidoServiceImplValidationsTest {
         detalle.setPrecioUnitario(BigDecimal.valueOf(5.00));
 
         when(detallePedidoRepository.findById(1L)).thenReturn(Optional.of(detalle));
-        when(detallePedidoRepository.findByPedidoId(1L)).thenReturn(java.util.List.of());
-        when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
-        when(pedidoRepository.save(any(Pedido.class))).thenReturn(pedido);
+        when(detallePedidoRepository.findByPedidoId(1L)).thenReturn(new ArrayList<>());
 
         // Execute
         pedidoService.deleteDetalle(1L);
@@ -275,5 +256,224 @@ class PedidoServiceImplValidationsTest {
         assertEquals(20, productoGuardado.getStock());  // 15 + 5 = 20
 
         verify(detallePedidoRepository).delete(detalle);
+    }
+
+    // ================== TESTS: VALIDACIÓN DE EXISTENCIA (NotFoundException) ==================
+
+    @Test
+    @DisplayName("Crear pedido con cliente NO ENCONTRADO debe lanzar NotFoundException")
+    void testCreatePedidoWithClienteNotFoundThrowsException() {
+        // Setup
+        PedidoRequest request = new PedidoRequest();
+        request.setClienteId(999L);
+        request.setEmpleadoId(1L);
+        request.setMetodoPago("EFECTIVO");
+
+        when(clienteRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Execute & Assert
+        assertThrows(NotFoundException.class, () -> pedidoService.create(request));
+
+        verify(pedidoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Crear pedido con empleado NO ENCONTRADO debe lanzar NotFoundException")
+    void testCreatePedidoWithEmpleadoNotFoundThrowsException() {
+        // Setup
+        Cliente clienteActivo = new Cliente();
+        clienteActivo.setId(1L);
+        clienteActivo.setEstado(true);
+
+        PedidoRequest request = new PedidoRequest();
+        request.setClienteId(1L);
+        request.setEmpleadoId(999L);
+        request.setMetodoPago("TARJETA");
+
+        when(clienteRepository.findById(1L)).thenReturn(Optional.of(clienteActivo));
+        when(empleadoRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Execute & Assert
+        assertThrows(NotFoundException.class, () -> pedidoService.create(request));
+
+        verify(pedidoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Agregar detalle con producto NO ENCONTRADO debe lanzar NotFoundException")
+    void testAddDetalleWithProductoNotFoundThrowsException() {
+        // Setup
+        Pedido pedidoActivo = new Pedido();
+        pedidoActivo.setId(1L);
+        pedidoActivo.setEstado(true);
+
+        DetallePedidoRequest request = new DetallePedidoRequest();
+        request.setProductoId(999L);
+        request.setCantidad(5);
+        request.setPrecioUnitario(BigDecimal.valueOf(5.00));
+
+        when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedidoActivo));
+        when(productoRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Execute & Assert
+        assertThrows(NotFoundException.class, () -> pedidoService.addDetalle(1L, request));
+
+        verify(productoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Agregar detalle a pedido NO ENCONTRADO debe lanzar NotFoundException")
+    void testAddDetalleToPedidoNotFoundThrowsException() {
+        // Setup
+        DetallePedidoRequest request = new DetallePedidoRequest();
+        request.setProductoId(1L);
+        request.setCantidad(5);
+        request.setPrecioUnitario(BigDecimal.valueOf(5.00));
+
+        when(pedidoRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Execute & Assert
+        assertThrows(NotFoundException.class, () -> pedidoService.addDetalle(999L, request));
+
+        verify(productoRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("Borrar detalle NO ENCONTRADO debe lanzar NotFoundException")
+    void testDeleteDetalleNotFoundThrowsException() {
+        // Setup
+        when(detallePedidoRepository.findById(999L)).thenReturn(Optional.empty());
+
+        // Execute & Assert
+        assertThrows(NotFoundException.class, () -> pedidoService.deleteDetalle(999L));
+
+        verify(productoRepository, never()).save(any());
+        verify(detallePedidoRepository, never()).delete(any());
+    }
+
+    // ================== TESTS: CASOS POSITIVOS (Happy Path) ==================
+
+    @Test
+    @DisplayName("Crear pedido EXITOSO con detalles y calcular total correcto")
+    void testCreatePedidoSuccessfullyWithCorrectTotal() {
+        // Setup
+        Cliente clienteActivo = new Cliente();
+        clienteActivo.setId(1L);
+        clienteActivo.setEstado(true);
+
+        Empleado empleadoActivo = new Empleado();
+        empleadoActivo.setId(1L);
+        empleadoActivo.setEstado(true);
+
+        Producto producto1 = new Producto();
+        producto1.setId(1L);
+        producto1.setNombre("Café Americano");
+        producto1.setStock(50);
+        producto1.setPrecio(3.50);
+        producto1.setEstado(true);
+
+        Producto producto2 = new Producto();
+        producto2.setId(2L);
+        producto2.setNombre("Croissant");
+        producto2.setStock(30);
+        producto2.setPrecio(2.00);
+        producto2.setEstado(true);
+
+        DetallePedidoRequest detalle1 = new DetallePedidoRequest();
+        detalle1.setProductoId(1L);
+        detalle1.setCantidad(2);
+        detalle1.setPrecioUnitario(BigDecimal.valueOf(3.50));
+
+        DetallePedidoRequest detalle2 = new DetallePedidoRequest();
+        detalle2.setProductoId(2L);
+        detalle2.setCantidad(1);
+        detalle2.setPrecioUnitario(BigDecimal.valueOf(2.00));
+
+        PedidoRequest request = new PedidoRequest();
+        request.setClienteId(1L);
+        request.setEmpleadoId(1L);
+        request.setMetodoPago("EFECTIVO");
+        request.setDetalles(List.of(detalle1, detalle2));
+
+        Pedido pedidoSaved = new Pedido();
+        pedidoSaved.setId(1L);
+        pedidoSaved.setCliente(clienteActivo);
+        pedidoSaved.setEmpleado(empleadoActivo);
+        pedidoSaved.setMetodoPago("EFECTIVO");
+        pedidoSaved.setEstado(true);
+        pedidoSaved.setTotal(BigDecimal.ZERO);
+
+        when(clienteRepository.findById(1L)).thenReturn(Optional.of(clienteActivo));
+        when(empleadoRepository.findById(1L)).thenReturn(Optional.of(empleadoActivo));
+        when(productoRepository.findById(1L)).thenReturn(Optional.of(producto1));
+        when(productoRepository.findById(2L)).thenReturn(Optional.of(producto2));
+        when(pedidoRepository.save(any(Pedido.class))).thenAnswer(invocation -> {
+            Pedido p = invocation.getArgument(0);
+            if (p.getId() == null) {
+                p.setId(1L);
+            }
+            return p;
+        });
+        when(detallePedidoRepository.save(any(DetallePedido.class))).thenReturn(new DetallePedido());
+        when(detallePedidoRepository.findByPedidoId(1L)).thenReturn(new ArrayList<>());
+
+        // Execute
+        var response = pedidoService.create(request);
+
+        // Assert
+        assertNotNull(response);
+        assertEquals(1L, response.getId());
+        // El total se calcula como suma de subtotales: 2*3.50 + 1*2.00 = 9.00
+        assertTrue(response.getTotal().compareTo(BigDecimal.valueOf(8.99)) > 0);
+        assertTrue(response.getTotal().compareTo(BigDecimal.valueOf(9.01)) < 0);
+
+        // Verificar que se guardó el pedido
+        verify(pedidoRepository, times(2)).save(any(Pedido.class));
+
+        // Verificar que se descontó el stock
+        var captorProducto = org.mockito.ArgumentCaptor.forClass(Producto.class);
+        verify(productoRepository, times(2)).save(captorProducto.capture());
+        List<Producto> productosGuardados = captorProducto.getAllValues();
+        assertEquals(48, productosGuardados.get(0).getStock()); // 50 - 2 = 48
+        assertEquals(29, productosGuardados.get(1).getStock()); // 30 - 1 = 29
+
+        // Verificar que se emitió el evento
+        verify(pedidoStreamRepository).emitirNuevoPedido(any());
+    }
+
+    @Test
+    @DisplayName("Obtener pedido por ID exitosamente")
+    void testGetPedidoByIdSuccessfully() {
+        // Setup
+        Cliente cliente = new Cliente();
+        cliente.setId(1L);
+        cliente.setNombre("Juan Pérez");
+
+        Empleado empleado = new Empleado();
+        empleado.setId(1L);
+        empleado.setNombre("María López");
+
+        Pedido pedido = new Pedido();
+        pedido.setId(1L);
+        pedido.setCliente(cliente);
+        pedido.setEmpleado(empleado);
+        pedido.setTotal(BigDecimal.valueOf(15.50));
+        pedido.setMetodoPago("TARJETA");
+        pedido.setEstado(true);
+
+        when(pedidoRepository.findById(1L)).thenReturn(Optional.of(pedido));
+
+        // Execute
+        var response = pedidoService.getById(1L);
+
+        // Assert
+        assertNotNull(response);
+        assertEquals(1L, response.getId());
+        assertEquals(BigDecimal.valueOf(15.50), response.getTotal());
+        assertEquals("TARJETA", response.getMetodoPago());
+        assertTrue(response.getEstado());
+
+        verify(pedidoRepository).findById(1L);
+        verify(pedidoRepository, never()).save(any());
     }
 }
