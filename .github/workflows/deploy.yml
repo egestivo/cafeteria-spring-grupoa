@@ -1,0 +1,134 @@
+name: CI/CD Pipeline - Backend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+
+jobs:
+  # ==========================================
+  # JOB 1: CI (Integración Continua)
+  # ==========================================
+  build-and-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Grant execute permission for mvnw
+        run: chmod +x mvnw
+
+      - name: Build and Run Tests
+        # Ejecuta pruebas y empaqueta en un solo comando sin duplicar builds
+        run: ./mvnw clean verify
+
+  # ==========================================
+  # JOB 2: CD & Rollback (Despliegue Continuo)
+  # ==========================================
+  deploy-to-render:
+    needs: build-and-test
+    # Solo despliega si fue un PUSH a main (evita desplegar desde Pull Requests)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    env:
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Trigger Render Deploy
+        id: deploy
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "ERROR: RENDER_DEPLOY_HOOK no está configurado."
+            exit 1
+          fi
+          echo "Disparando Deploy Hook de Render..."
+          curl -f -s -X POST "$RENDER_DEPLOY_HOOK"
+          echo "Deploy hook ejecutado con éxito."
+
+      - name: Poll and Monitor Render Deploy Status
+        id: monitor_deploy
+        run: |
+          if [ -z "$RENDER_SERVICE_ID" ] || [ -z "$RENDER_API_KEY" ]; then
+            echo "ERROR: Faltan credenciales (SERVICE_ID o API_KEY)."
+            exit 1
+          fi
+
+          echo "Monitoreando el estado del despliegue en Render..."
+          
+          # Polling loop: Revisa el estado cada 15 segundos (máximo 20 intentos = 5 minutos)
+          MAX_ATTEMPTS=20
+          ATTEMPT=1
+          STATUS="unknown"
+
+          while [ $ATTEMPT -le $MAX_ATTEMPTS ]; do
+            RESPONSE=$(curl -s -H "Authorization: Bearer $RENDER_API_KEY" \
+              "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys?limit=1")
+          
+            # Extraer estatus de forma segura
+            STATUS=$(echo "$RESPONSE" | jq -r '.[0].deploy.status // .[0].status')
+            echo "Intento $ATTEMPT/$MAX_ATTEMPTS - Estado actual: $STATUS"
+
+            if [ "$STATUS" == "live" ]; then
+              echo "¡El despliegue está LIVE y saludable!"
+              exit 0
+            elif [ "$STATUS" == "deactivated" ] || [ "$STATUS" == "build_failed" ] || [ "$STATUS" == "update_failed" ] || [ "$STATUS" == "canceled" ]; then
+              echo "El despliegue falló en Render con estado: $STATUS"
+              exit 1
+            fi
+
+            ATTEMPT=$((ATTEMPT+1))
+            sleep 15
+          done
+
+          echo "Tiempo de espera agotado (Timeout) esperando que el despliegue termine."
+          exit 1
+
+      - name: Execute Rollback on Failure
+        # Se ejecuta automáticamente si el paso de monitoreo o el despliegue fallan
+        if: failure() && steps.monitor_deploy.outcome == 'failure'
+        run: |
+          echo "⚠️ Fallo detectado. Buscando el último despliegue estable ('live')..."
+          
+          RESPONSE=$(curl -s -H "Authorization: Bearer $RENDER_API_KEY" \
+            "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys?limit=10")
+          
+          # Obtiene el ID del último despliegue que estuvo LIVE antes del actual
+          LAST_LIVE=$(echo "$RESPONSE" | jq -r '[.[] | select(.deploy.status=="live" or .status=="live")][0].deploy.id // [.[] | select(.deploy.status=="live" or .status=="live")][0].id')
+          
+          if [ -n "$LAST_LIVE" ] && [ "$LAST_LIVE" != "null" ]; then
+            echo "Iniciando rollback al deploy ID: $LAST_LIVE"
+          
+            ROLLBACK_RES=$(curl -s -X POST \
+              -H "Authorization: Bearer $RENDER_API_KEY" \
+              -H "Content-Type: application/json" \
+              -d "{\"deployId\": \"$LAST_LIVE\"}" \
+              "https://api.render.com/v1/services/$RENDER_SERVICE_ID/rollback")
+          
+            echo "Respuesta de Render: $ROLLBACK_RES"
+            echo "Rollback solicitado exitosamente."
+          else
+            echo "No se encontró ningún despliegue histórico 'live' disponible para hacer rollback."
+          fi
