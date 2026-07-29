@@ -1,4 +1,4 @@
-const API_URL = 'http://localhost:8080/api';
+const API_URL = 'https://spring-cafeteria.onrender.com/api';
 
 export const subscribeToPedidos = (onPedido, onError, onOpen) => {
     const eventSource = new EventSource(`${API_URL}/pedidos/stream`);
